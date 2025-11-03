@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Webhook Testing Tool</title>
+    <style>
+        body { 
+            font-family: system-ui, sans-serif; 
+            max-width: 800px; 
+            margin: 0 auto; 
+            padding: 20px;
+            background-color: #0a0a0a;
+            color: #ededed;
+        }
+        .container { 
+            background: #1a1a1a; 
+            padding: 20px; 
+            border-radius: 8px; 
+            margin-bottom: 20px;
+        }
+        button { 
+            background: #8b5cf6; 
+            color: white; 
+            border: none; 
+            padding: 10px 20px; 
+            border-radius: 6px; 
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #7c3aed; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        input, textarea { 
+            width: 100%; 
+            padding: 10px; 
+            margin: 5px 0; 
+            background: #0a0a0a; 
+            border: 1px solid #333; 
+            border-radius: 6px;
+            color: #ededed;
+        }
+        .result { 
+            background: #0a0a0a; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin-top: 10px; 
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        .success { border-left: 4px solid #22c55e; }
+        .error { border-left: 4px solid #ef4444; }
+        .event-item {
+            background: #0a0a0a;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            border-left: 4px solid #8b5cf6;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 USD Gateway Webhook Tester</h1>
+    
+    <div class="container">
+        <h2>Webhook URL Status</h2>
+        <p><strong>Webhook Endpoint:</strong> <span id="webhookUrl"></span></p>
+        <p><strong>Status:</strong> <span id="status">Checking...</span></p>
+        <button onclick="checkWebhookHealth()">Check Health</button>
+    </div>
+
+    <div class="container">
+        <h2>Test Webhook Events</h2>
+        <div>
+            <button onclick="triggerEvent('payment_intent.succeeded')">Payment Succeeded</button>
+            <button onclick="triggerEvent('payment_intent.payment_failed')">Payment Failed</button>
+            <button onclick="triggerEvent('payment_intent.processing')">Payment Processing</button>
+            <button onclick="triggerEvent('payment_intent.canceled')">Payment Canceled</button>
+        </div>
+        <div id="testResult"></div>
+    </div>
+
+    <div class="container">
+        <h2>Custom Webhook Test</h2>
+        <label>Webhook URL:</label>
+        <input type="url" id="customWebhookUrl" placeholder="https://your-webhook-url.com/api/webhooks/stripe">
+        <label>Event Type:</label>
+        <input type="text" id="customEventType" placeholder="payment_intent.succeeded">
+        <label>Payload:</label>
+        <textarea id="customPayload" rows="8" placeholder='{"type": "payment_intent.succeeded", "data": {...}}'></textarea>
+        <button onclick="sendCustomWebhook()">Send Webhook</button>
+        <div id="customResult"></div>
+    </div>
+
+    <div class="container">
+        <h2>Recent Webhook Events</h2>
+        <button onclick="loadRecentEvents()">Refresh Events</button>
+        <div id="recentEvents"></div>
+    </div>
+
+    <div class="container">
+        <h2>Stripe Dashboard Links</h2>
+        <p>• <a href="https://dashboard.stripe.com/webhooks" target="_blank">Webhook Settings</a></p>
+        <p>• <a href="https://dashboard.stripe.com/test/events" target="_blank">Test Events</a></p>
+        <p>• <a href="https://dashboard.stripe.com/live/events" target="_blank">Live Events</a></p>
+    </div>
+
+    <script>
+        // Initialize page
+        document.addEventListener('DOMContentLoaded', () => {
+            const currentUrl = window.location.origin;
+            document.getElementById('webhookUrl').textContent = `${currentUrl}/api/webhooks/stripe`;
+            loadRecentEvents();
+        });
+
+        // Check webhook health
+        async function checkWebhookHealth() {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = 'Checking...';
+            
+            try {
+                const response = await fetch('/api/webhooks/health');
+                if (response.ok) {
+                    statusEl.textContent = '✅ Webhook endpoint is accessible';
+                    statusEl.style.color = '#22c55e';
+                } else {
+                    statusEl.textContent = '❌ Webhook endpoint error';
+                    statusEl.style.color = '#ef4444';
+                }
+            } catch (error) {
+                statusEl.textContent = '❌ Cannot connect to webhook endpoint';
+                statusEl.style.color = '#ef4444';
+            }
+        }
+
+        // Trigger test events (requires Stripe CLI)
+        async function triggerEvent(eventType) {
+            const resultEl = document.getElementById('testResult');
+            
+            // Note: This would require Stripe CLI to be running locally
+            // For demo purposes, we'll simulate the webhook
+            const payload = {
+                type: eventType,
+                data: {
+                    object: {
+                        id: `pi_${Date.now()}`,
+                        amount: 5000,
+                        currency: 'usd',
+                        status: eventType.includes('succeeded') ? 'succeeded' : 'failed',
+                        metadata: {
+                            order_id: 'ORD-TEST-' + Date.now(),
+                            merchant_id: 'merchant-001',
+                            payer_wallet: '0x1234567890abcdef1234567890abcdef12345678',
+                            token_amount: '1000',
+                            gateway: 'usd-gateway'
+                        },
+                        created: Date.now()
+                    }
+                },
+                id: `evt_${Date.now()}`,
+                created: Date.now()
+            };
+
+            try {
+                const response = await fetch('/api/webhooks/stripe', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'stripe-signature': 'demo_signature'
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                displayResult(resultEl, result, 'Test webhook sent successfully! Check server logs for event processing.', response.ok);
+            } catch (error) {
+                displayResult(resultEl, error.message, 'Failed to send test webhook', false);
+            }
+        }
+
+        // Send custom webhook
+        async function sendCustomWebhook() {
+            const url = document.getElementById('customWebhookUrl').value;
+            const eventType = document.getElementById('customEventType').value;
+            const payloadText = document.getElementById('customPayload').value;
+            const resultEl = document.getElementById('customResult');
+
+            if (!url || !eventType) {
+                displayResult(resultEl, '', 'Please provide webhook URL and event type', false);
+                return;
+            }
+
+            let payload;
+            try {
+                payload = payloadText ? JSON.parse(payloadText) : { type: eventType };
+            } catch (e) {
+                displayResult(resultEl, e.message, 'Invalid JSON payload', false);
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/test-webhook', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url, payload })
+                });
+
+                const result = await response.json();
+                displayResult(resultEl, result, 'Webhook sent!', response.ok);
+            } catch (error) {
+                displayResult(resultEl, error.message, 'Failed to send webhook', false);
+            }
+        }
+
+        // Display result
+        function displayResult(element, data, message, success) {
+            element.className = `result ${success ? 'success' : 'error'}`;
+            element.textContent = `${message}\n\n${JSON.stringify(data, null, 2)}`;
+        }
+
+        // Load recent events
+        async function loadRecentEvents() {
+            const eventsEl = document.getElementById('recentEvents');
+            eventsEl.innerHTML = 'Loading...';
+
+            try {
+                const response = await fetch('/api/webhooks/recent');
+                const events = await response.json();
+                
+                if (events.length === 0) {
+                    eventsEl.innerHTML = '<p>No recent events found.</p>';
+                    return;
+                }
+
+                eventsEl.innerHTML = events.map(event => `
+                    <div class="event-item">
+                        <strong>${event.type}</strong><br>
+                        ID: ${event.id}<br>
+                        Time: ${new Date(event.created).toLocaleString()}<br>
+                        Status: ${event.status || 'processed'}
+                    </div>
+                `).join('');
+            } catch (error) {
+                eventsEl.innerHTML = `<p>Error loading events: ${error.message}</p>`;
+            }
+        }
+    </script>
+</body>
+</html>
